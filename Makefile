@@ -16,6 +16,7 @@ build:
 install: default
 	mkdir -p ${TERRAFORM_PLUGINS}
 	mv terraform-provider-ironic ${TERRAFORM_PLUGINS}
+	go install -ldflags "${LDFLAGS}" -tags "${TAGS}"
 
 fmt:
 	gofmt -s -d -e ./ironic

@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/metal3-community/terraform-provider-ironic/ironic/models"
+	"github.com/metal3-community/terraform-provider-ironic/ironic/util"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -336,7 +337,7 @@ func (d *NodeInventoryDataSource) Read(
 
 	// Get inventory data using nodes.GetInventory
 	err := nodes.GetInventory(ctx, d.meta.Client, nodeUUID).ExtractInto(&inventoryData)
-	if err != nil {
+	if err != nil && !util.IsNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Unable to Get Node Inventory",
 			fmt.Sprintf("Unable to get inventory data for node %s: %s", nodeUUID, err),
