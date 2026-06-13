@@ -833,8 +833,8 @@ func (r *NodeResource) Update(
 		}
 	}
 
-	// Read the updated node
-	r.readNodeData(ctx, &plan, &resp.Diagnostics)
+	// Read the updated node with sensitive attribute preservation
+	r.readNodeDataWithSensitivePreservation(ctx, &plan, &resp.Diagnostics, true)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -888,6 +888,17 @@ func (r *NodeResource) readNodeData(
 	model *NodeResourceModel,
 	diagnostics *diag.Diagnostics,
 ) {
+	r.readNodeDataWithSensitivePreservation(ctx, model, diagnostics, false)
+}
+
+// Helper function to read node data with option to preserve sensitive attributes.
+// preserveSensitive should be true when called during updates to avoid inconsistent state errors.
+func (r *NodeResource) readNodeDataWithSensitivePreservation(
+	ctx context.Context,
+	model *NodeResourceModel,
+	diagnostics *diag.Diagnostics,
+	preserveSensitive bool,
+) {
 	node, err := nodes.Get(ctx, r.meta.Client, model.ID.ValueString()).Extract()
 	if err != nil {
 		diagnostics.AddError(
@@ -895,6 +906,13 @@ func (r *NodeResource) readNodeData(
 			fmt.Sprintf("Could not read node %s: %s", model.ID.ValueString(), err),
 		)
 		return
+	}
+
+	// Preserve sensitive attributes to avoid inconsistent state issues during updates
+	var preservedDriverInfo, preservedInstanceInfo types.Dynamic
+	if preserveSensitive {
+		preservedDriverInfo = model.DriverInfo
+		preservedInstanceInfo = model.InstanceInfo
 	}
 
 	// Map the API response to the model
@@ -987,6 +1005,8 @@ func (r *NodeResource) readNodeData(
 		model.DeployStep = types.DynamicNull()
 	}
 
+	// Handle driver_info carefully to avoid inconsistent state issues
+	// When preserveSensitive is true, preserve planned values for sensitive attributes
 	if node.DriverInfo != nil {
 		if driverInfo, err := util.MapToDynamic(ctx, node.DriverInfo); err != nil {
 			diagnostics.AddAttributeError(
@@ -995,12 +1015,24 @@ func (r *NodeResource) readNodeData(
 				fmt.Sprintf("Could not convert driver_info to dynamic: %s", err),
 			)
 		} else {
-			model.DriverInfo = driverInfo
+			// For sensitive attributes during updates, preserve planned values to avoid inconsistent state errors
+			if preserveSensitive && !preservedDriverInfo.IsNull() && !preservedDriverInfo.IsUnknown() {
+				model.DriverInfo = preservedDriverInfo
+			} else {
+				model.DriverInfo = driverInfo
+			}
 		}
 	} else {
-		model.DriverInfo = types.DynamicNull()
+		// If API returns null and we have a preserved value during updates, keep the preserved value
+		if preserveSensitive && !preservedDriverInfo.IsNull() && !preservedDriverInfo.IsUnknown() {
+			model.DriverInfo = preservedDriverInfo
+		} else {
+			model.DriverInfo = types.DynamicNull()
+		}
 	}
 
+	// Handle instance_info carefully to avoid inconsistent state issues
+	// When preserveSensitive is true, preserve planned values for sensitive attributes
 	if node.InstanceInfo != nil {
 		instanceInfo, err := util.MapToDynamic(ctx, node.InstanceInfo)
 		if err != nil {
@@ -1010,10 +1042,20 @@ func (r *NodeResource) readNodeData(
 				fmt.Sprintf("Could not convert instance_info to dynamic: %s", err),
 			)
 		} else {
-			model.InstanceInfo = instanceInfo
+			// For sensitive attributes during updates, preserve planned values to avoid inconsistent state errors
+			if preserveSensitive && !preservedInstanceInfo.IsNull() && !preservedInstanceInfo.IsUnknown() {
+				model.InstanceInfo = preservedInstanceInfo
+			} else {
+				model.InstanceInfo = instanceInfo
+			}
 		}
 	} else {
-		model.InstanceInfo = types.DynamicNull()
+		// If API returns null and we have a preserved value during updates, keep the preserved value
+		if preserveSensitive && !preservedInstanceInfo.IsNull() && !preservedInstanceInfo.IsUnknown() {
+			model.InstanceInfo = preservedInstanceInfo
+		} else {
+			model.InstanceInfo = types.DynamicNull()
+		}
 	}
 
 	if len(node.Extra) > 0 {
